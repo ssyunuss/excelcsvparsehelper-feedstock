@@ -1,0 +1,87 @@
+name: Verify upstream ExcelCSV packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful conda-forge feedstock build run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  channel:
+    if: github.repository == 'ssyunuss/excelcsvparsehelper-feedstock'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@add3a49764cedee8ee24e82dfde87f5bc2914462 # v2
+        with:
+          environment-name: index
+          create-args: -c conda-forge python=3.14 conda conda-index
+      - name: Collect both packages and the workbook test from the upstream build
+        shell: bash -el {0}
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_ACTIONS_READ || github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: micromamba run -n index python .github/compatibility/prepare.py "$RUN_ID"
+      - name: Index the candidate channel
+        shell: bash -el {0}
+        run: |
+          mkdir -p channel/{linux-64,osx-64,win-64,linux-aarch64,osx-arm64}
+          micromamba run -n index conda index channel
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: candidate-channel
+          path: channel/
+          retention-days: 1
+
+  workbook:
+    needs: channel
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        python: ['3.11', '3.12', '3.13', '3.14', '3.15']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: candidate-channel
+          path: channel
+      - uses: conda-incubator/setup-miniconda@fc2d68f6413eb2d87b895e92f8584b5b94a10167 # v3
+        with:
+          miniforge-version: latest
+          activate-environment: ''
+      - name: Run the installed-package workbook test
+        shell: bash -el {0}
+        run: python .github/compatibility/check_candidate.py --python ${{ matrix.python }}
+
+  arm:
+    needs: channel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: candidate-channel
+          path: channel
+      - uses: conda-incubator/setup-miniconda@fc2d68f6413eb2d87b895e92f8584b5b94a10167 # v3
+        with:
+          miniforge-version: latest
+          activate-environment: ''
+      - name: Resolve the published locking metapackage on both ARM platforms
+        shell: bash -el {0}
+        run: |
+          python .github/compatibility/check_candidate.py --solve linux-aarch64
+          python .github/compatibility/check_candidate.py --solve osx-arm64
