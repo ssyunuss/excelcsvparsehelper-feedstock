@@ -10,20 +10,22 @@ source:
   sha256: 2028e3bd661cf085fde7d88bb95d67ab88f96893295d51cbbfbca008c6d9c027
 
 build:
-  number: 2
-  skip: true  # [py<310]
+  number: 3
+  noarch: python
   script: {{ PYTHON }} -m pip install . --no-deps --no-build-isolation -vv
 
 requirements:
   host:
-    - python
+    - python {{ python_min }}.*
     - pip
     - setuptools
   run:
-    - python
+    - python >={{ python_min }}
     - pandas >=2.0
     - openpyxl >=3.1.5
     - lockfilesemaphore >=3.0.2
+    - __unix  # [unix]
+    - __win  # [win]
     - psutil  # [win]
     - pywin32  # [win]
 
@@ -34,6 +36,7 @@ test:
     - pip check
   requires:
     - pip
+    - python {{ python_min }}.*
 
 about:
   home: https://pypi.org/project/ExcelCSVParseHelper/
